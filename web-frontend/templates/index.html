@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>Darts Management</title>
+
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+
+<main class="container">
+
+    <header>
+        <span class="eyebrow">DARTS MANAGEMENT</span>
+        <h1>Add Player</h1>
+        <p>Create a new player in your darts database.</p>
+    </header>
+
+    {{if .error}}
+        <div class="message error">
+            {{.error}}
+        </div>
+    {{end}}
+
+    {{if .success}}
+        <div class="message success">
+            {{.success}}
+        </div>
+    {{end}}
+
+    <section class="card active-matches">
+        <h2>Aktive Matches</h2>
+
+        {{if .match_error}}
+            <div class="message error">{{.match_error}}</div>
+        {{else}}
+            {{range .matches}}
+                <div class="match-option">
+                    <div class="match-header">
+                        <strong>Match #{{.match_id}}</strong>
+                        <span>{{.in_mode}} In / {{.out_mode}} Out</span>
+                    </div>
+
+
+                    <div class="match-table-wrapper">
+                        <table class="match-table">
+                            <thead>
+                                <tr>
+                                    <th>Spieler</th>
+                                    <th>Punkte</th>
+                                    <th>Sets</th>
+                                    <th>Legs</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {{range .players}}
+                                    <tr{{if .is_current}} class="is-current"{{end}}>
+                                        <td><strong>{{.name}}</strong></td>
+                                        <td>{{.points}}</td>
+                                        <td>{{.sets_won}}</td>
+                                        <td>{{.legs_won}}</td>
+                                        <td>
+                                            {{if .is_current}}
+                                                <span class="turn-badge">Am Wurf</span>
+                                            {{else}}
+                                                –
+                                            {{end}}
+                                        </td>
+                                    </tr>
+                                {{else}}
+                                    <tr>
+                                        <td colspan="5">Keine Spieler zugewiesen.</td>
+                                    </tr>
+                                {{end}}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            {{else}}
+                <p>Keine aktiven Matches.</p>
+            {{end}}
+        {{end}}
+    </section>
+
+    <section class="card">
+
+        <form action="/players" method="POST">
+
+            <div class="form-group">
+                <label for="name">Player Name</label>
+
+                <input
+                    type="text"
+                    id="name"
+                    name="name"
+                    placeholder="Enter player name"
+                    required
+                >
+            </div>
+
+            <div class="form-group">
+                <label for="pin">Player PIN</label>
+
+                <input
+                    type="password"
+                    id="pin"
+                    name="pin"
+                    placeholder="Enter PIN"
+                    minlength="4"
+                    required
+                >
+            </div>
+
+            <div class="checkbox-group">
+                <input
+                    type="checkbox"
+                    id="is_guest"
+                    name="is_guest"
+                    value="true"
+                >
+
+                <label for="is_guest">Guest Player</label>
+            </div>
+
+            <button type="submit">
+                Create Player
+            </button>
+
+        </form>
+
+    </section>
+    <p style="margin-top: 20px;">
+    <a href="/matches/new">Neues Match starten</a>
+</p>
+
+</main>
+
+</body>
+</html>

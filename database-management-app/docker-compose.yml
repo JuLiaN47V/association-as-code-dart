@@ -1,0 +1,48 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: darts
+      POSTGRES_USER: darts
+      POSTGRES_PASSWORD: change-me
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./migrations/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - ./migrations/002_active_matches.sql:/docker-entrypoint-initdb.d/002_active_matches.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U darts -d darts"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: darts
+      RABBITMQ_DEFAULT_PASS: change-me
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  database-management:
+    build: .
+    environment:
+      DATABASE_URL: postgres://darts:change-me@postgres:5432/darts?sslmode=disable
+      RABBITMQ_URL: amqp://darts:change-me@rabbitmq:5672/
+      RABBITMQ_COMMAND_QUEUE: database.commands
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

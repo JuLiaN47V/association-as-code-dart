@@ -1,0 +1,273 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: #10151d;
+    color: #eef2f7;
+    font-family: Arial, sans-serif;
+}
+
+.container {
+    width: 90%;
+    max-width: 550px;
+    margin: 70px auto;
+}
+
+header {
+    margin-bottom: 30px;
+}
+
+.eyebrow {
+    color: #91a4bd;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+h1 {
+    margin-bottom: 10px;
+    font-size: 42px;
+}
+
+header p {
+    color: #aab6c6;
+}
+
+.card {
+    padding: 30px;
+    background: #192230;
+    border: 1px solid #2b394c;
+    border-radius: 14px;
+}
+
+.form-group {
+    margin-bottom: 22px;
+}
+
+label {
+    display: block;
+    margin-bottom: 9px;
+    font-size: 14px;
+    font-weight: bold;
+}
+
+input[type="text"],
+input[type="password"] {
+    width: 100%;
+    padding: 13px;
+    border: 1px solid #3b4a60;
+    border-radius: 8px;
+    background: #101822;
+    color: white;
+    font-size: 16px;
+}
+
+input:focus {
+    outline: 2px solid #3b82f6;
+}
+
+.checkbox-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.checkbox-group label {
+    margin: 0;
+    font-weight: normal;
+}
+
+button {
+    width: 100%;
+    margin-top: 25px;
+    padding: 14px;
+    border: none;
+    border-radius: 8px;
+    background: #3b82f6;
+    color: white;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #2563eb;
+}
+
+.message {
+    margin-bottom: 20px;
+    padding: 14px;
+    border-radius: 8px;
+}
+
+.error {
+    background: #48232a;
+    color: #ffd9df;
+}
+
+.success {
+    background: #173c32;
+    color: #c7f7e5;
+}
+
+.player-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin: 20px 0;
+}
+
+.player-option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    background: #101822;
+    border: 1px solid #3b4a60;
+    border-radius: 8px;
+    cursor: pointer;
+}
+
+.player-option input {
+    width: 18px;
+    height: 18px;
+}
+
+.player-option span {
+    flex: 1;
+}
+
+.player-option small {
+    color: #91a4bd;
+}
+
+select {
+    width: 100%;
+    padding: 13px;
+    border: 1px solid #3b4a60;
+    border-radius: 8px;
+    background: #101822;
+    color: white;
+    font-size: 16px;
+}
+
+hr {
+    margin: 30px 0;
+    border: 0;
+    border-top: 1px solid #3b4a60;
+}
+
+h2 {
+    margin-bottom: 20px;
+    font-size: 20px;
+}
+
+a {
+    color: #60a5fa;
+}
+
+.active-matches {
+    margin-bottom: 20px;
+}
+
+.match-option {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+    margin-top: 10px;
+    padding: 14px;
+    background: #101822;
+    border: 1px solid #3b4a60;
+    border-radius: 8px;
+}
+
+.match-option small {
+    grid-column: 1 / -1;
+    color: #91a4bd;
+}
+
+.match-header {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.match-header span {
+    color: #91a4bd;
+}
+
+.current-player {
+    grid-column: 1 / -1;
+    margin: 4px 0;
+    color: #c7f7e5;
+}
+
+.match-players {
+    grid-column: 1 / -1;
+    display: grid;
+    gap: 8px;
+}
+
+.match-player {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px 12px;
+    padding: 10px;
+    border: 1px solid #3b4a60;
+    border-radius: 8px;
+}
+
+.match-player.is-current {
+    border-color: #3b82f6;
+    background: #16243a;
+}
+
+.match-player small {
+    grid-column: 1 / -1;
+}
+
+.turn-badge {
+    color: #93c5fd;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+.match-table-wrapper {
+    grid-column: 1 / -1;
+    overflow-x: auto;
+}
+
+.match-table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #101822;
+}
+
+.match-table th,
+.match-table td {
+    padding: 10px;
+    border: 1px solid #3b4a60;
+    text-align: center;
+}
+
+.match-table th {
+    color: #aab6c6;
+    font-size: 13px;
+}
+
+.match-table th:first-child,
+.match-table td:first-child {
+    text-align: left;
+}
+
+.match-table tr.is-current {
+    background: #16243a;
+}
+
+.match-table tr.is-current td:first-child {
+    border-left: 3px solid #3b82f6;
+}

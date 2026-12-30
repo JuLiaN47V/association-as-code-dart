@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Neues Match</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+
+<body>
+<main class="container">
+
+    <header>
+        <span class="eyebrow">DARTS MANAGEMENT</span>
+        <h1>Neues Match</h1>
+        <p>Wähle die Spieler und konfiguriere dein Match.</p>
+    </header>
+
+    {{if .error}}
+        <div class="message error">{{.error}}</div>
+    {{end}}
+
+    {{if .success}}
+        <div class="message success">{{.success}}</div>
+    {{end}}
+
+    <section class="card">
+        <form action="/matches" method="POST">
+
+            <h2>Spieler auswählen</h2>
+
+            <div class="player-list">
+                {{range .players}}
+                    <label class="player-option">
+                        <input
+                            type="checkbox"
+                            name="player_ids"
+                            value="{{.player_id}}"
+                        >
+
+                        <span>{{.name}}</span>
+
+                        {{if .is_guest}}
+                            <small>Gast</small>
+                        {{end}}
+                    </label>
+                {{else}}
+                    <p>Es wurden noch keine Spieler angelegt.</p>
+                {{end}}
+            </div>
+
+            <hr>
+
+            <h2>Match-Einstellungen</h2>
+
+            <div class="form-group">
+                <label for="starting_score">Startpunktzahl</label>
+
+                <select id="starting_score" name="starting_score">
+                    <option value="301">301</option>
+                    <option value="501" selected>501</option>
+                    <option value="701">701</option>
+                    <option value="1001">1001</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="in_mode">In-Modus</label>
+
+                <select id="in_mode" name="in_mode">
+                    <option value="SINGLE">Single In</option>
+                    <option value="DOUBLE">Double In</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="out_mode">Out-Modus</label>
+
+                <select id="out_mode" name="out_mode">
+                    <option value="SINGLE">Single Out</option>
+                    <option value="DOUBLE" selected>Double Out</option>
+                </select>
+            </div>
+
+            <button type="submit">
+                Match starten
+            </button>
+
+        </form>
+    </section>
+
+    <p style="margin-top: 20px;">
+        <a href="/">Zurück zur Spielerübersicht</a>
+    </p>
+
+</main>
+</body>
+</html>
