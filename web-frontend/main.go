@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -43,6 +44,11 @@ type PlayerForm struct {
 	IsGuest bool   `form:"is_guest"`
 }
 
+type DartboardForm struct {
+	Name        string `form:"name" binding:"required"`
+	BoardNumber int    `form:"board_number" binding:"required"`
+}
+
 func main() {
 	app := &App{
 		rabbitMQURL:  env("RABBITMQ_URL", "amqp://darts:change-me@localhost:5672/"),
@@ -56,9 +62,19 @@ func main() {
 
 	router.GET("/", app.showPlayerForm)
 	router.POST("/players", app.createPlayer)
+	router.GET("/players", app.showPlayers)
 
+	router.GET("/matches", app.showMatches)
 	router.GET("/matches/new", app.showNewMatch)
+	router.GET("/matches/:match_id", app.showMatch)
+	router.POST("/matches/:match_id/scores", app.addMatchScore)
+	router.POST("/matches/:match_id/scores/undo", app.undoMatchScore)
 	router.POST("/matches", app.createMatch)
+	router.POST("/matches/:match_id/close", app.closeMatch)
+
+	router.GET("/dartboards", app.showDartboards)
+	router.POST("/dartboards", app.createDartboard)
+	router.GET("/statistics", app.showStatistics)
 
 	address := env("HTTP_ADDR", ":8080")
 
@@ -91,6 +107,392 @@ func (app *App) showIndex(c *gin.Context, status int, data gin.H) {
 
 	data["matches"] = response.Data["matches"]
 	c.HTML(status, "index.html", data)
+}
+
+func (app *App) showMatches(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+
+	response, err := app.sendAction(ctx, "match.list", map[string]any{})
+	if err != nil {
+		c.HTML(http.StatusBadGateway, "matches_list.html", gin.H{
+			"match_error": "Matches konnten nicht geladen werden: " + err.Error(),
+		})
+		return
+	}
+	if !response.Success {
+		c.HTML(http.StatusBadGateway, "matches_list.html", gin.H{
+			"match_error": response.Error,
+		})
+		return
+	}
+
+	c.HTML(http.StatusOK, "matches_list.html", gin.H{
+		"matches": response.Data["matches"],
+		"error":   c.Query("error"),
+		"success": c.Query("success"),
+	})
+}
+
+func (app *App) showMatch(c *gin.Context) {
+	matchID, err := strconv.ParseInt(c.Param("match_id"), 10, 64)
+	if err != nil || matchID <= 0 {
+		c.Redirect(http.StatusSeeOther, "/matches?error=Ungültige+Match-ID")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+
+	response, err := app.sendAction(ctx, "match.list", map[string]any{})
+	if err != nil || !response.Success {
+		message := "Match konnte nicht geladen werden."
+		if err != nil {
+			message += " " + err.Error()
+		} else {
+			message += " " + response.Error
+		}
+		c.HTML(http.StatusBadGateway, "match_play.html", gin.H{"error": message})
+		return
+	}
+
+	matches, _ := response.Data["matches"].([]any)
+	for _, value := range matches {
+		match, ok := value.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, ok := numericID(match["match_id"])
+		if ok && int64(id) == matchID {
+			historyCtx, historyCancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+			historyResponse, historyErr := app.sendAction(historyCtx, "match.history", map[string]any{
+				"match_id": matchID,
+			})
+			historyCancel()
+			if historyErr == nil && historyResponse.Success {
+				if legID, ok := numericID(historyResponse.Data["leg_id"]); ok {
+					match["current_leg_id"] = legID
+				}
+				if history, ok := historyResponse.Data["history"]; ok {
+					match["history"] = history
+				}
+			}
+			c.HTML(http.StatusOK, "match_play.html", gin.H{
+				"match":   match,
+				"error":   c.Query("error"),
+				"success": c.Query("success"),
+			})
+			return
+		}
+	}
+
+	resultCtx, resultCancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	resultResponse, resultErr := app.sendAction(resultCtx, "match.result", map[string]any{
+		"match_id": matchID,
+	})
+	resultCancel()
+	if resultErr == nil && resultResponse.Success {
+		c.HTML(http.StatusOK, "match_result.html", gin.H{
+			"match": resultResponse.Data,
+		})
+		return
+	}
+
+	c.Redirect(http.StatusSeeOther, "/matches?error="+url.QueryEscape("Match wurde nicht gefunden oder ist geschlossen"))
+}
+
+func (app *App) addMatchScore(c *gin.Context) {
+	matchID, err := strconv.ParseInt(c.Param("match_id"), 10, 64)
+	if err != nil || matchID <= 0 {
+		c.Redirect(http.StatusSeeOther, "/matches?error=Ungültige+Match-ID")
+		return
+	}
+
+	playerID, err := strconv.ParseInt(c.PostForm("player_id"), 10, 64)
+	if err != nil || playerID <= 0 {
+		c.Redirect(http.StatusSeeOther, fmt.Sprintf("/matches/%d?error=%s", matchID, url.QueryEscape("Ungültiger Spieler")))
+		return
+	}
+	participantID, err := strconv.ParseInt(c.PostForm("participant_id"), 10, 64)
+	if err != nil || participantID <= 0 {
+		c.Redirect(http.StatusSeeOther, fmt.Sprintf("/matches/%d?error=%s", matchID, url.QueryEscape("Ungültiger Teilnehmer")))
+		return
+	}
+	legID, err := strconv.ParseInt(c.PostForm("leg_id"), 10, 64)
+	if err != nil || legID <= 0 {
+		c.Redirect(http.StatusSeeOther, fmt.Sprintf("/matches/%d?error=%s", matchID, url.QueryEscape("Kein aktives Leg")))
+		return
+	}
+
+	total, err := strconv.Atoi(c.PostForm("visit_total"))
+	if err != nil || total < 0 || total > 180 {
+		c.Redirect(http.StatusSeeOther, fmt.Sprintf("/matches/%d?error=%s", matchID, url.QueryEscape("Ungültige Gesamtzahl der Aufnahme")))
+		return
+	}
+
+	dartsUsed, _ := strconv.Atoi(c.PostForm("darts_used"))
+
+	throws := []map[string]any{
+		{"throw_number": 1, "points": total, "multiplier": 1},
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+
+	matchCtx, matchCancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer matchCancel()
+	matchResponse, matchErr := app.sendAction(matchCtx, "match.list", map[string]any{})
+	if matchErr == nil && matchResponse.Success {
+		for _, value := range matchResponse.Data["matches"].([]any) {
+			match, ok := value.(map[string]any)
+			if !ok {
+				continue
+			}
+			id, ok := numericID(match["match_id"])
+			if !ok || int64(id) != matchID {
+				continue
+			}
+			outMode, _ := match["out_mode"].(string)
+			players, _ := match["players"].([]any)
+			for _, playerValue := range players {
+				player, ok := playerValue.(map[string]any)
+				if !ok {
+					continue
+				}
+				id, ok := numericID(player["player_id"])
+				if ok && int64(id) == playerID {
+					points, ok := numericID(player["points"])
+					if ok && outMode == "DOUBLE" && points-int(total) == 1 {
+						c.Redirect(http.StatusSeeOther, fmt.Sprintf("/matches/%d?error=%s", matchID, url.QueryEscape("1 Punkt kann im Double-Out-Modus nicht übrig bleiben")))
+						return
+					}
+				}
+			}
+		}
+	}
+
+	response, err := app.sendAction(ctx, "score.create", map[string]any{
+		"match_id":       matchID,
+		"leg_id":         legID,
+		"participant_id": participantID,
+		"player_id":      playerID,
+		"score_number":   0,
+		"darts_used":     dartsUsed,
+		"throws":         throws,
+	})
+	if err != nil || !response.Success {
+		message := "Score konnte nicht gespeichert werden."
+		if err != nil {
+			message += " " + err.Error()
+		} else {
+			message += " " + response.Error
+		}
+		c.Redirect(http.StatusSeeOther, fmt.Sprintf("/matches/%d?error=%s", matchID, url.QueryEscape(message)))
+		return
+	}
+
+	listCtx, listCancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer listCancel()
+	listResponse, listErr := app.sendAction(listCtx, "match.list", map[string]any{})
+	if listErr == nil && listResponse.Success {
+		for _, value := range listResponse.Data["matches"].([]any) {
+			match := value.(map[string]any)
+			id, _ := numericID(match["match_id"])
+			if int64(id) != matchID {
+				continue
+			}
+			players, _ := match["players"].([]any)
+			currentIndex := -1
+			for i, playerValue := range players {
+				player := playerValue.(map[string]any)
+				if isCurrent, _ := player["is_current"].(bool); isCurrent {
+					currentIndex = i
+					break
+				}
+			}
+			if currentIndex >= 0 && len(players) > 0 {
+				next := (currentIndex + 1) % len(players)
+				nextPlayer := players[next].(map[string]any)
+				nextParticipantID, _ := numericID(nextPlayer["participant_id"])
+				_, _ = app.sendAction(ctx, "match.update", map[string]any{
+					"match_id":               matchID,
+					"current_participant_id": nextParticipantID,
+				})
+			}
+			break
+		}
+	}
+
+	c.Redirect(http.StatusSeeOther, fmt.Sprintf("/matches/%d?success=%s", matchID, url.QueryEscape(fmt.Sprintf("Wurf gespeichert: %d Punkte", total))))
+}
+
+func (app *App) undoMatchScore(c *gin.Context) {
+	matchID, err := strconv.ParseInt(c.Param("match_id"), 10, 64)
+	if err != nil || matchID <= 0 {
+		c.Redirect(http.StatusSeeOther, "/matches?error=Ungültige+Match-ID")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+
+	response, err := app.sendAction(ctx, "score.undo", map[string]any{
+		"match_id": matchID,
+	})
+	if err != nil {
+		c.Redirect(http.StatusSeeOther, fmt.Sprintf("/matches/%d?error=%s", matchID, url.QueryEscape("Wurf konnte nicht zurückgenommen werden: "+err.Error())))
+		return
+	}
+	if !response.Success {
+		c.Redirect(http.StatusSeeOther, fmt.Sprintf("/matches/%d?error=%s", matchID, url.QueryEscape(response.Error)))
+		return
+	}
+
+	c.Redirect(http.StatusSeeOther, fmt.Sprintf("/matches/%d?success=%s", matchID, url.QueryEscape("Letzte Aufnahme wurde zurückgenommen")))
+}
+
+func (app *App) closeMatch(c *gin.Context) {
+	matchID, err := strconv.ParseInt(c.Param("match_id"), 10, 64)
+	if err != nil || matchID <= 0 {
+		c.Redirect(http.StatusSeeOther, "/matches?error=Ungültige+Match-ID")
+		return
+	}
+
+	playerID, err := strconv.ParseInt(c.PostForm("player_id"), 10, 64)
+	if err != nil || playerID <= 0 {
+		c.Redirect(http.StatusSeeOther, "/matches?error=Bitte+wähle+einen+Spieler")
+		return
+	}
+
+	pin := c.PostForm("pin")
+	pinHash := ""
+	if strings.TrimSpace(pin) != "" {
+		hash := sha256.Sum256([]byte(pin))
+		pinHash = hex.EncodeToString(hash[:])
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+
+	response, err := app.sendAction(ctx, "match.close", map[string]any{
+		"match_id":  matchID,
+		"player_id": playerID,
+		"pin_hash":  pinHash,
+	})
+	if err != nil {
+		c.Redirect(http.StatusSeeOther, "/matches?error="+url.QueryEscape("Match konnte nicht geschlossen werden: "+err.Error()))
+		return
+	}
+	if !response.Success {
+		c.Redirect(http.StatusSeeOther, "/matches?error="+url.QueryEscape(response.Error))
+		return
+	}
+
+	c.Redirect(http.StatusSeeOther, "/matches?success="+url.QueryEscape(fmt.Sprintf("Match #%d wurde geschlossen.", matchID)))
+}
+
+func (app *App) showPlayers(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+
+	response, err := app.sendAction(ctx, "player.list", map[string]any{})
+	if err != nil {
+		c.HTML(http.StatusBadGateway, "players.html", gin.H{
+			"error": "Spieler konnten nicht geladen werden: " + err.Error(),
+		})
+		return
+	}
+	if !response.Success {
+		c.HTML(http.StatusBadGateway, "players.html", gin.H{
+			"error": response.Error,
+		})
+		return
+	}
+
+	c.HTML(http.StatusOK, "players.html", gin.H{
+		"players": response.Data["players"],
+	})
+}
+
+func (app *App) showDartboards(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+
+	response, err := app.sendAction(ctx, "dartboard.list", map[string]any{})
+	if err != nil {
+		c.HTML(http.StatusBadGateway, "dartboards.html", gin.H{
+			"error": "Dartboards konnten nicht geladen werden: " + err.Error(),
+		})
+		return
+	}
+	if !response.Success {
+		c.HTML(http.StatusBadGateway, "dartboards.html", gin.H{
+			"error": response.Error,
+		})
+		return
+	}
+
+	c.HTML(http.StatusOK, "dartboards.html", gin.H{
+		"dartboards": response.Data["dartboards"],
+	})
+}
+
+func (app *App) createDartboard(c *gin.Context) {
+	var form DartboardForm
+	if err := c.ShouldBind(&form); err != nil {
+		app.showDartboards(c)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+
+	response, err := app.sendAction(ctx, "dartboard.create", map[string]any{
+		"name":         strings.TrimSpace(form.Name),
+		"board_number": form.BoardNumber,
+	})
+	if err != nil {
+		c.HTML(http.StatusBadGateway, "dartboards.html", gin.H{
+			"error": "Dartboard konnte nicht angelegt werden: " + err.Error(),
+		})
+		return
+	}
+	if !response.Success {
+		c.HTML(http.StatusBadRequest, "dartboards.html", gin.H{
+			"error": response.Error,
+		})
+		return
+	}
+
+	c.Redirect(http.StatusSeeOther, "/dartboards")
+}
+
+func (app *App) showStatistics(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
+	defer cancel()
+
+	playerResponse, playerErr := app.sendAction(ctx, "player.list", map[string]any{})
+	matchResponse, matchErr := app.sendAction(ctx, "match.list", map[string]any{})
+
+	if playerErr != nil || matchErr != nil {
+		c.HTML(http.StatusBadGateway, "statistics.html", gin.H{
+			"error": "Statistiken konnten nicht geladen werden.",
+		})
+		return
+	}
+	if !playerResponse.Success || !matchResponse.Success {
+		c.HTML(http.StatusBadGateway, "statistics.html", gin.H{
+			"error": "Statistiken konnten nicht geladen werden.",
+		})
+		return
+	}
+
+	players, _ := playerResponse.Data["players"].([]any)
+	matches, _ := matchResponse.Data["matches"].([]any)
+	c.HTML(http.StatusOK, "statistics.html", gin.H{
+		"player_count": len(players),
+		"match_count":  len(matches),
+	})
 }
 
 func (app *App) createPlayer(c *gin.Context) {
@@ -156,9 +558,7 @@ func (app *App) createPlayer(c *gin.Context) {
 		return
 	}
 
-	app.showIndex(c, http.StatusOK, gin.H{
-		"success": fmt.Sprintf("Player %q created successfully!", form.Name),
-	})
+	c.Redirect(http.StatusSeeOther, "/players")
 }
 
 func (app *App) sendCommand(
@@ -306,7 +706,7 @@ func (app *App) showNewMatch(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()
 
-	response, err := app.sendAction(ctx, "player.list", map[string]any{})
+	playerResponse, err := app.sendAction(ctx, "player.list", map[string]any{})
 	if err != nil {
 		c.HTML(http.StatusBadGateway, "matches.html", gin.H{
 			"error": "Spieler konnten nicht geladen werden: " + err.Error(),
@@ -314,14 +714,14 @@ func (app *App) showNewMatch(c *gin.Context) {
 		return
 	}
 
-	if !response.Success {
+	if !playerResponse.Success {
 		c.HTML(http.StatusBadGateway, "matches.html", gin.H{
-			"error": response.Error,
+			"error": playerResponse.Error,
 		})
 		return
 	}
 
-	players, ok := response.Data["players"]
+	players, ok := playerResponse.Data["players"]
 	if !ok {
 		c.HTML(http.StatusInternalServerError, "matches.html", gin.H{
 			"error": "Die Spielerliste hat ein unerwartetes Format.",
@@ -329,13 +729,42 @@ func (app *App) showNewMatch(c *gin.Context) {
 		return
 	}
 
+	dartboardResponse, err := app.sendAction(ctx, "dartboard.list", map[string]any{})
+	if err != nil {
+		c.HTML(http.StatusBadGateway, "matches.html", gin.H{
+			"error": "Dartboards konnten nicht geladen werden: " + err.Error(),
+		})
+		return
+	}
+	if !dartboardResponse.Success {
+		c.HTML(http.StatusBadGateway, "matches.html", gin.H{
+			"error": dartboardResponse.Error,
+		})
+		return
+	}
+	dartboards, ok := dartboardResponse.Data["dartboards"]
+	if !ok {
+		c.HTML(http.StatusInternalServerError, "matches.html", gin.H{
+			"error": "Die Dartboardliste hat ein unerwartetes Format.",
+		})
+		return
+	}
+
 	c.HTML(http.StatusOK, "matches.html", gin.H{
-		"players": players,
+		"players":    players,
+		"dartboards": dartboards,
 	})
 }
 
 func (app *App) createMatch(c *gin.Context) {
 	playerIDs := c.PostFormArray("player_ids")
+	dartboardID, err := strconv.ParseInt(c.PostForm("dartboard_id"), 10, 64)
+	if err != nil || dartboardID <= 0 {
+		c.HTML(http.StatusBadRequest, "matches.html", gin.H{
+			"error": "Bitte wähle ein gültiges Dartboard aus.",
+		})
+		return
+	}
 
 	if len(playerIDs) < 2 {
 		c.HTML(http.StatusBadRequest, "matches.html", gin.H{
@@ -371,6 +800,16 @@ func (app *App) createMatch(c *gin.Context) {
 
 	inMode := c.DefaultPostForm("in_mode", "SINGLE")
 	outMode := c.DefaultPostForm("out_mode", "DOUBLE")
+	setCount, err := strconv.Atoi(c.DefaultPostForm("set_count", "1"))
+	if err != nil || setCount < 1 || setCount > 20 {
+		c.HTML(http.StatusBadRequest, "matches.html", gin.H{"error": "Ungültige Anzahl Sets."})
+		return
+	}
+	legsPerSet, err := strconv.Atoi(c.DefaultPostForm("legs_per_set", "5"))
+	if err != nil || legsPerSet < 1 || legsPerSet > 20 {
+		c.HTML(http.StatusBadRequest, "matches.html", gin.H{"error": "Ungültige Anzahl Legs pro Set."})
+		return
+	}
 
 	if inMode != "SINGLE" && inMode != "DOUBLE" {
 		c.HTML(http.StatusBadRequest, "matches.html", gin.H{
@@ -389,11 +828,40 @@ func (app *App) createMatch(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 30*time.Second)
 	defer cancel()
 
+	for _, playerID := range selectedPlayers {
+		pin := c.PostForm(fmt.Sprintf("pin_%d", playerID))
+		pinHash := ""
+		if strings.TrimSpace(pin) != "" {
+			hash := sha256.Sum256([]byte(pin))
+			pinHash = hex.EncodeToString(hash[:])
+		}
+
+		verifyResponse, err := app.sendAction(ctx, "player.verify", map[string]any{
+			"player_id": playerID,
+			"pin_hash":  pinHash,
+		})
+		if err != nil || !verifyResponse.Success {
+			message := "Die Identität eines ausgewählten Spielers konnte nicht geprüft werden."
+			if err != nil {
+				message = err.Error()
+			} else if verifyResponse.Error != "" {
+				message = verifyResponse.Error
+			}
+			c.HTML(http.StatusUnauthorized, "matches.html", gin.H{
+				"error": message,
+			})
+			return
+		}
+	}
+
 	// 1. Match erstellen.
 	matchResponse, err := app.sendAction(ctx, "match.create", map[string]any{
 		"starting_score": startingScore,
 		"in_mode":        inMode,
 		"out_mode":       outMode,
+		"dartboard_id":   dartboardID,
+		"set_count":      setCount,
+		"legs_per_set":   legsPerSet,
 	})
 
 	if err != nil || !matchResponse.Success {
@@ -419,9 +887,16 @@ func (app *App) createMatch(c *gin.Context) {
 
 	// 2. Ausgewählte Spieler als Teilnehmer hinzufügen.
 	for _, playerID := range selectedPlayers {
+		pin := c.PostForm(fmt.Sprintf("pin_%d", playerID))
+		pinHash := ""
+		if strings.TrimSpace(pin) != "" {
+			hash := sha256.Sum256([]byte(pin))
+			pinHash = hex.EncodeToString(hash[:])
+		}
 		participantResponse, err := app.sendAction(ctx, "participant.create", map[string]any{
 			"match_id":  matchID,
 			"player_id": playerID,
+			"pin_hash":  pinHash,
 		})
 
 		if err != nil || !participantResponse.Success {
@@ -484,13 +959,15 @@ func (app *App) createMatch(c *gin.Context) {
 		return
 	}
 
-	c.HTML(http.StatusOK, "matches.html", gin.H{
-		"success": fmt.Sprintf(
+	c.Redirect(http.StatusSeeOther, fmt.Sprintf(
+		"/matches/%d?success=%s",
+		matchID,
+		url.QueryEscape(fmt.Sprintf(
 			"Match #%d wurde erfolgreich mit %d Spielern gestartet!",
 			matchID,
 			len(selectedPlayers),
-		),
-	})
+		)),
+	))
 }
 
 func numericID(value any) (int, bool) {

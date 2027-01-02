@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Match-Ergebnis - Darts Management</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body class="app-body">
+<div class="app-shell">
+    <aside class="sidebar">
+        <a class="brand" href="/" aria-label="Darts Management Startseite"><span class="brand-mark">D</span><span>Darts<br><strong>Management</strong></span></a>
+        <nav class="sidebar-nav" aria-label="Hauptnavigation">
+            <a class="nav-link" href="/"><span class="nav-icon">⌂</span>Übersicht</a>
+            <a class="nav-link active" href="/matches"><span class="nav-icon">◫</span>Matches</a>
+            <a class="nav-link" href="/players"><span class="nav-icon">◫</span>Spieler</a>
+            <a class="nav-link" href="/dartboards"><span class="nav-icon">◫</span>Dartboards</a>
+            <a class="nav-link" href="/statistics"><span class="nav-icon">◫</span>Statistiken</a>
+        </nav>
+        <div class="sidebar-footer"><span class="status-dot"></span>System online</div>
+    </aside>
+    <main class="main-content">
+        <header class="page-header">
+            <div><span class="eyebrow">MATCH BEENDET</span><h1>Ergebnis</h1></div>
+            <a class="btn btn-outline-light" href="/matches">Zur Matchübersicht</a>
+        </header>
+        {{if .match}}
+            <section class="card result-card">
+                <span class="section-kicker">GEWINNER</span>
+                <h2 class="winner-name">{{.match.winner_name}}</h2>
+                <div class="result-score">
+                    <strong>{{.match.winner_sets}}</strong>
+                    <span>:</span>
+                    <strong>{{.match.loser_sets}}</strong>
+                </div>
+                <p>Dartboard Nr. {{.match.board_number}} – {{.match.dartboard_name}}</p>
+                <p>{{.match.set_count}} Sets · {{.match.legs_per_set}} Legs pro Set</p>
+            </section>
+            <section class="card history-card">
+                <div class="card-heading"><div><span class="section-kicker">SPIELER</span><h2>Matchstand</h2></div></div>
+                <div class="match-table-wrapper">
+                    <table class="match-table">
+                        <thead><tr><th>Spieler</th><th>Sets gewonnen</th></tr></thead>
+                        <tbody>
+                            {{range .match.players}}
+                                <tr><td><strong>{{.name}}</strong></td><td>{{.sets_won}}</td></tr>
+                            {{end}}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        {{end}}
+    </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

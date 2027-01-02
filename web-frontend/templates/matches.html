@@ -4,16 +4,34 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Neues Match</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="/static/style.css">
 </head>
 
-<body>
-<main class="container">
+<body class="app-body">
+<div class="app-shell">
+    <aside class="sidebar">
+        <a class="brand" href="/" aria-label="Darts Management Startseite">
+            <span class="brand-mark">D</span>
+            <span>Darts<br><strong>Management</strong></span>
+        </a>
+        <nav class="sidebar-nav" aria-label="Hauptnavigation">
+            <a class="nav-link" href="/"><span class="nav-icon">⌂</span>Übersicht</a>
+            <a class="nav-link active" href="/matches"><span class="nav-icon">◫</span>Matches</a>
+            <a class="nav-link" href="/players"><span class="nav-icon">◫</span>Spieler</a>
+            <a class="nav-link" href="/dartboards"><span class="nav-icon">◫</span>Dartboards</a>
+            <a class="nav-link" href="/statistics"><span class="nav-icon">◫</span>Statistiken</a>
+        </nav>
+        <div class="sidebar-footer"><span class="status-dot"></span>System online</div>
+    </aside>
 
-    <header>
-        <span class="eyebrow">DARTS MANAGEMENT</span>
-        <h1>Neues Match</h1>
-        <p>Wähle die Spieler und konfiguriere dein Match.</p>
+<main class="main-content">
+    <header class="page-header">
+        <div>
+            <span class="eyebrow">DARTS MANAGEMENT</span>
+            <h1>Neues Match</h1>
+            <p>Wähle die Spieler und konfiguriere dein Match.</p>
+        </div>
     </header>
 
     {{if .error}}
@@ -36,14 +54,28 @@
                             type="checkbox"
                             name="player_ids"
                             value="{{.player_id}}"
+                            {{if not .is_guest}}data-pin-player="{{.player_id}}"{{end}}
                         >
 
                         <span>{{.name}}</span>
 
                         {{if .is_guest}}
                             <small>Gast</small>
+                        {{else}}
+                            <small>Nicht-Gast</small>
                         {{end}}
                     </label>
+                    {{if not .is_guest}}
+                        <div class="player-pin-field" id="pin-field-{{.player_id}}" hidden>
+                            <label for="pin-{{.player_id}}">PIN für {{.name}}</label>
+                            <input
+                                type="password"
+                                id="pin-{{.player_id}}"
+                                name="pin_{{.player_id}}"
+                                autocomplete="off"
+                            >
+                        </div>
+                    {{end}}
                 {{else}}
                     <p>Es wurden noch keine Spieler angelegt.</p>
                 {{end}}
@@ -52,6 +84,27 @@
             <hr>
 
             <h2>Match-Einstellungen</h2>
+
+            <div class="form-group">
+                <label for="dartboard_id">Dartboard</label>
+                <select id="dartboard_id" name="dartboard_id" required>
+                    {{range .dartboards}}
+                        <option value="{{.dartboard_id}}">Nr. {{.board_number}} – {{.name}}</option>
+                    {{else}}
+                        <option value="">Kein Dartboard verfügbar</option>
+                    {{end}}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="set_count">Anzahl Sets</label>
+                <input id="set_count" name="set_count" type="number" min="1" max="20" value="1" required>
+            </div>
+
+            <div class="form-group">
+                <label for="legs_per_set">Anzahl Legs pro Set</label>
+                <input id="legs_per_set" name="legs_per_set" type="number" min="1" max="20" value="5" required>
+            </div>
 
             <div class="form-group">
                 <label for="starting_score">Startpunktzahl</label>
@@ -94,5 +147,21 @@
     </p>
 
 </main>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+document.querySelectorAll("[data-pin-player]").forEach((checkbox) => {
+    const playerID = checkbox.dataset.pinPlayer;
+    const pinField = document.getElementById(`pin-field-${playerID}`);
+    const pinInput = pinField.querySelector("input");
+
+    checkbox.addEventListener("change", () => {
+        pinField.hidden = !checkbox.checked;
+        pinInput.required = checkbox.checked;
+        if (!checkbox.checked) pinInput.value = "";
+        if (checkbox.checked) pinInput.focus();
+    });
+});
+</script>
 </body>
 </html>

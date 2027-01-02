@@ -84,16 +84,22 @@ Errors return `success: false` and an `error` string. Database constraint errors
 | `team.create` | `name` |
 | `team.add_player` | `team_id`, `player_id` |
 | `team.remove_player` | `team_id`, `player_id` |
-| `match.create` | optional `starting_score`, `in_mode`, `out_mode` |
+| `match.create` | `dartboard_id`, optional `starting_score`, `in_mode`, `out_mode` |
 | `match.get` | `match_id` |
+| `match.history` | `match_id`; returns the history of the current leg |
 | `match.list` | none; returns active matches |
 | `match.update` | `match_id`, optional `is_active`, optional `current_participant_id` |
-| `participant.create` | `match_id` and exactly one of `player_id` or `team_id` |
+| `match.close` | `match_id`, `player_id`, `pin_hash`; closes a match after participant PIN verification |
+| `dartboard.create` | `name`, `board_number` |
+| `dartboard.list` | none; returns active dartboards |
+| `dartboard.update` | `dartboard_id`, optional `name`, `board_number`, `is_active` |
+| `participant.create` | `match_id` and exactly one of `player_id` or `team_id`; `pin_hash` required for assigned non-guest players |
 | `set.create` | `match_id`, `set_num` |
 | `set.update` | `set_id`, `winner_participant_id` |
 | `leg.create` | `match_id`, `set_id`, `leg_num` |
 | `leg.update` | `leg_id`, `winner_participant_id` |
 | `score.create` | `match_id`, `leg_id`, `participant_id`, `player_id`, `score_number`, `throws[]` |
+| `score.undo` | `match_id`; removes the latest score and restores its participant |
 
 A score and its throws are inserted in one PostgreSQL transaction. Team participants are expanded into the participant-player join table using the team's current membership when the participant is created.
 
